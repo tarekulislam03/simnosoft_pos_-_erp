@@ -198,7 +198,16 @@ export function NewBillScreen({
           i === idx ? { ...line, qty: nextQty } : line
         );
       }
-      return [...prev, { product, qty: 1, rate_paise: product.selling_price }];
+      return [
+        ...prev,
+        {
+          product,
+          qty: 1,
+          rate_paise: product.selling_price,
+          pack_size: product.pack_size || "",
+          base: "",
+        },
+      ];
     });
   }
 
@@ -366,6 +375,8 @@ export function NewBillScreen({
           product_id: c.product.id,
           qty: c.qty,
           rate_paise: c.rate_paise,
+          pack_size: c.pack_size ?? "",
+          base: c.base ?? "",
         })),
       });
       setPrintedSale(sale);
@@ -528,14 +539,55 @@ export function NewBillScreen({
             {cart.length > 0 && (
               <tbody>
                 {cart.map((line, idx) => (
-                  <tr key={line.product.id}>
+                  <tr key={`${line.product.id}-${idx}`}>
                     <td>
                       <div className="cell-main">
                         {line.product.brand} — {line.product.name}
                       </div>
                       <div className="cell-sub">
-                        {line.product.shade_code} {line.product.pack_size} (Avail:{" "}
-                        {line.product.current_stock})
+                        {line.product.shade_code ? `${line.product.shade_code} · ` : ""}
+                        Avail: {line.product.current_stock}
+                      </div>
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "6px",
+                          marginTop: "6px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <input
+                          list="bill-pack-size-list"
+                          className="aero-input"
+                          style={{ width: "110px", fontSize: "12px", padding: "3px 6px" }}
+                          placeholder="Pack size"
+                          aria-label="Pack size"
+                          value={line.pack_size ?? ""}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCart((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, pack_size: val } : item
+                              )
+                            );
+                          }}
+                        />
+                        <input
+                          list="bill-base-list"
+                          className="aero-input"
+                          style={{ width: "110px", fontSize: "12px", padding: "3px 6px" }}
+                          placeholder="Base"
+                          aria-label="Base"
+                          value={line.base ?? ""}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCart((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, base: val } : item
+                              )
+                            );
+                          }}
+                        />
                       </div>
                     </td>
                     <td className="num">
@@ -637,6 +689,29 @@ export function NewBillScreen({
               </tbody>
             )}
           </table>
+          <datalist id="bill-pack-size-list">
+            <option value="200 ml" />
+            <option value="500 ml" />
+            <option value="1 Ltr" />
+            <option value="4 Ltr" />
+            <option value="10 Ltr" />
+            <option value="20 Ltr" />
+            <option value="1 Kg" />
+            <option value="5 Kg" />
+            <option value="20 Kg" />
+          </datalist>
+          <datalist id="bill-base-list">
+            <option value="White" />
+            <option value="Base 1" />
+            <option value="Base 2" />
+            <option value="Base 3" />
+            <option value="Clear" />
+            <option value="Tint" />
+            <option value="90" />
+            <option value="91" />
+            <option value="92" />
+            <option value="94" />
+          </datalist>
 
           {cart.length === 0 && (
             <div className="empty-cart-state">

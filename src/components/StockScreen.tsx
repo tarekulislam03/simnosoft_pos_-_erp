@@ -35,7 +35,6 @@ export function StockScreen({ onStatus }: StockScreenProps) {
   const [brand, setBrand] = useState("Asian Paints");
   const [name, setName] = useState("");
   const [shadeCode, setShadeCode] = useState("");
-  const [packSize, setPackSize] = useState("4 Ltr");
   const [sellingPrice, setSellingPrice] = useState("0.00");
   const [purchasePrice, setPurchasePrice] = useState("0.00");
   const [gstPercent, setGstPercent] = useState("18");
@@ -84,7 +83,6 @@ export function StockScreen({ onStatus }: StockScreenProps) {
     setBrand("Asian Paints");
     setName("");
     setShadeCode("");
-    setPackSize("4 Ltr");
     setSellingPrice("");
     setPurchasePrice("");
     setGstPercent("18");
@@ -100,7 +98,6 @@ export function StockScreen({ onStatus }: StockScreenProps) {
     setBrand(p.brand);
     setName(p.name);
     setShadeCode(p.shade_code);
-    setPackSize(p.pack_size);
     setSellingPrice(paiseToInput(p.selling_price));
     setPurchasePrice(paiseToInput(p.purchase_price));
     setGstPercent(String(p.gst_percent));
@@ -163,7 +160,7 @@ export function StockScreen({ onStatus }: StockScreenProps) {
         brand: trimmedBrand,
         name: trimmedName,
         shade_code: shadeCode.trim(),
-        pack_size: packSize.trim(),
+        pack_size: editing ? editing.pack_size : "",
         selling_price: sellingPaise,
         purchase_price: purchasePaise,
         gst_percent: gstVal,
@@ -434,15 +431,6 @@ export function StockScreen({ onStatus }: StockScreenProps) {
                       value={shadeCode}
                       onChange={(e) => setShadeCode(e.target.value)}
                       placeholder="e.g. 0908 Morning Glory"
-                    />
-                  </label>
-                  <label className="field">
-                    <span>Pack Size</span>
-                    <input
-                      className="aero-input"
-                      value={packSize}
-                      onChange={(e) => setPackSize(e.target.value)}
-                      placeholder="e.g. 1 Ltr, 4 Ltr, 10 Ltr, 20 Ltr"
                     />
                   </label>
                   <label className="field">

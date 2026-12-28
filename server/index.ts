@@ -133,11 +133,12 @@ function mapProduct(row: Record<string, unknown>) {
 function mapSaleItem(row: Record<string, unknown>) {
   return {
     id: String(row.id),
-    product_id: String(row.product_id),
+    product_id: row.product_id == null ? null : String(row.product_id),
     brand: String(row.brand),
     product_name: String(row.product_name),
     shade_code: String(row.shade_code ?? ""),
     pack_size: String(row.pack_size ?? ""),
+    base: String(row.base ?? ""),
     hsn_code: String(row.hsn_code ?? ""),
     qty: Number(row.qty),
     rate_paise: Number(row.rate_paise),
@@ -560,7 +561,13 @@ async function handleApi(
       customer_state_code?: string;
       discount_paise: number;
       payment_mode: string;
-      items: { product_id: string; qty: number; rate_paise: number }[];
+      items: {
+        product_id: string;
+        qty: number;
+        rate_paise: number;
+        pack_size?: string;
+        base?: string;
+      }[];
     }>(req);
 
     if (!body.items?.length) {
@@ -591,7 +598,7 @@ async function handleApi(
 
       for (const item of body.items) {
         const prodRes = await client.query(
-          `SELECT p.id, p.brand, p.name, p.shade_code, p.pack_size, p.hsn_code, p.gst_percent,
+          `SELECT p.id, p.brand, p.name, p.shade_code, p.pack_size, p.hsn_code, p.gst_percent, p.purchase_price,
                   COALESCE(SUM(m.qty_change), 0) AS current_stock
            FROM products p
            LEFT JOIN stock_movements m ON m.product_id = p.id AND m.user_id = $2
@@ -628,10 +635,15 @@ async function handleApi(
           brand: prod.brand,
           product_name: prod.name,
           shade_code: prod.shade_code || "",
-          pack_size: prod.pack_size || "",
+          pack_size:
+            item.pack_size !== undefined
+              ? item.pack_size.trim()
+              : prod.pack_size || "",
+          base: (item.base ?? "").trim(),
           hsn_code: prod.hsn_code || "",
           qty: item.qty,
           rate_paise: Math.round(item.rate_paise),
+          purchase_price_paise: Math.round(Number(prod.purchase_price ?? 0)),
           gst_percent: gstRate,
           taxable_paise: taxable,
           cgst_paise: itemCgst,
@@ -685,9 +697,9 @@ async function handleApi(
 
       for (const it of itemsToInsert) {
         await client.query(
-          `INSERT INTO sale_items (id, user_id, sale_id, product_id, brand, product_name, shade_code, pack_size, hsn_code,
-                                   qty, rate_paise, gst_percent, taxable_paise, cgst_paise, sgst_paise, igst_paise, line_total_paise)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+          `INSERT INTO sale_items (id, user_id, sale_id, product_id, brand, product_name, shade_code, pack_size, base, hsn_code,
+                                   qty, rate_paise, purchase_price_paise, gst_percent, taxable_paise, cgst_paise, sgst_paise, igst_paise, line_total_paise)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
           [
             it.id,
             userId,
@@ -697,9 +709,11 @@ async function handleApi(
             it.product_name,
             it.shade_code,
             it.pack_size,
+            it.base,
             it.hsn_code,
             it.qty,
             it.rate_paise,
+            it.purchase_price_paise,
             it.gst_percent,
             it.taxable_paise,
             it.cgst_paise,
@@ -789,6 +803,7 @@ async function handleApi(
           [saleId, userId]
         );
         for (const it of itemsRes.rows) {
+          if (!it.product_id) continue;
           await client.query(
             `INSERT INTO stock_movements (id, user_id, product_id, qty_change, movement_type, reference_id, note)
              VALUES ($1, $2, $3, $4, 'cancel', $5, $6)`,

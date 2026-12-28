@@ -58,11 +58,12 @@ export interface SaveProductInput {
 
 export interface SaleItemDetail {
   id: string;
-  product_id: string;
+  product_id: string | null;
   brand: string;
   product_name: string;
   shade_code: string;
   pack_size: string;
+  base: string;
   hsn_code: string;
   qty: number;
   rate_paise: number;
@@ -117,6 +118,27 @@ export interface SalesListResponse {
   sales: SaleListRow[];
 }
 
+export type ProfitLossPeriod = "daily" | "monthly" | "yearly";
+
+export interface ProfitLossRow {
+  period: string;
+  bills_count: number;
+  sales_paise: number;
+  cost_paise: number;
+  discount_paise: number;
+  profit_paise: number;
+}
+
+export interface ProfitLossReportResponse {
+  period: ProfitLossPeriod;
+  total_bills: number;
+  total_sales_paise: number;
+  total_cost_paise: number;
+  total_discount_paise: number;
+  total_profit_paise: number;
+  rows: ProfitLossRow[];
+}
+
 export interface ProductsPageResponse {
   items: ProductRow[];
   total_count: number;
@@ -139,6 +161,8 @@ export interface StaffMonthlyPageResponse {
   total_count: number;
   staff_count: number;
   total_salary_paise: number;
+  total_absent_days: number;
+  total_absent_deduction_paise: number;
   total_withdrawn_paise: number;
   total_remaining_paise: number;
 }
@@ -154,9 +178,13 @@ export interface StaffMonthlySummary {
   name: string;
   phone: string;
   monthly_salary_paise: number;
+  carry_forward_advance_paise: number;
+  absent_days: number;
+  absent_deduction_paise: number;
   withdrawn_paise: number;
   remaining_paise: number;
   withdrawal_count: number;
+  absence_count: number;
 }
 
 export interface SaveStaffInput {
@@ -175,17 +203,37 @@ export interface StaffWithdrawalRow {
   created_at: string;
 }
 
+export interface StaffAbsenceRow {
+  id: string;
+  staff_id: string;
+  absence_date: string;
+  days: number;
+  deduction_paise: number;
+  note: string;
+  created_at: string;
+}
+
 export interface StaffIndividualReport {
   staff: StaffMonthlySummary;
   month: string;
   total_withdrawals: number;
   withdrawals: StaffWithdrawalRow[];
+  total_absences: number;
+  absences: StaffAbsenceRow[];
 }
 
 export interface AddWithdrawalInput {
   staff_id: string;
   amount_paise: number;
   withdrawal_date: string;
+  note: string;
+}
+
+export interface AddAbsenceInput {
+  staff_id: string;
+  absence_date: string;
+  days: number;
+  deduction_paise: number;
   note: string;
 }
 

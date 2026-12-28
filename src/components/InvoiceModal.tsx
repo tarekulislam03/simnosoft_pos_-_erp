@@ -33,6 +33,14 @@ export function InvoiceModal({ sale, settings, onClose }: InvoiceModalProps) {
     sale.customer_state_code ||
     (sale.customer_gstin ? sale.customer_gstin.slice(0, 2) : shopStateCode);
 
+  const ledgerRowCount =
+    (isInterstate ? 1 : 2) + (sale.round_off_paise !== 0 ? 1 : 0);
+  const minBodyRows = 12;
+  const spareRowCount = Math.max(
+    0,
+    minBodyRows - (sale.items.length + ledgerRowCount)
+  );
+
   async function handleSavePdf() {
     setPdfMsg(null);
     setPdfErr(null);
@@ -140,7 +148,8 @@ export function InvoiceModal({ sale, settings, onClose }: InvoiceModalProps) {
               </div>
 
               {/* Line Items Table */}
-              <table className="tally-items-table">
+              <div className="tally-items-wrap">
+                <table className="tally-items-table">
                 <thead>
                   <tr>
                     <th style={{ width: "32px" }}>Sl<br />No.</th>
@@ -166,6 +175,7 @@ export function InvoiceModal({ sale, settings, onClose }: InvoiceModalProps) {
                           </span>
                           {item.shade_code ? ` [${item.shade_code}]` : ""}
                           {item.pack_size ? ` (${item.pack_size})` : ""}
+                          {item.base ? ` [${item.base}]` : ""}
                         </td>
                         <td className="center">{item.hsn_code || "—"}</td>
                         <td className="num tally-bold">{item.qty} Nos</td>
@@ -235,6 +245,33 @@ export function InvoiceModal({ sale, settings, onClose }: InvoiceModalProps) {
                       </td>
                     </tr>
                   )}
+
+                  {Array.from({ length: spareRowCount }).map((_, idx) => (
+                    <tr
+                      key={`spare-${idx}`}
+                      className="tally-spare-row"
+                      aria-hidden="true"
+                    >
+                      <td>&nbsp;</td>
+                      <td></td>
+                      <td></td>
+                      <td></td>
+                      <td></td>
+                      <td></td>
+                      <td></td>
+                      <td></td>
+                    </tr>
+                  ))}
+                  <tr className="tally-filler-row" aria-hidden="true">
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                  </tr>
                 </tbody>
                 <tfoot>
                   <tr className="tally-total-row">
@@ -250,8 +287,10 @@ export function InvoiceModal({ sale, settings, onClose }: InvoiceModalProps) {
                     </td>
                   </tr>
                 </tfoot>
-              </table>
+                </table>
+              </div>
 
+              <div className="tally-footer-section">
               {/* Amount Chargeable in Words */}
               <div className="tally-words-box">
                 <div className="tally-words-top">
@@ -363,6 +402,7 @@ export function InvoiceModal({ sale, settings, onClose }: InvoiceModalProps) {
                     <div>Authorised Signatory</div>
                   </div>
                 </div>
+              </div>
               </div>
             </div>
 

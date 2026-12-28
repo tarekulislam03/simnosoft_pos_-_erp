@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, formatRupees, paiseToInput, rupeesToPaise } from "../api";
-import type { StaffIndividualReport, StaffMonthlySummary } from "../types";
+import type {
+  StaffAbsenceRow,
+  StaffIndividualReport,
+  StaffMonthlySummary,
+} from "../types";
 import { useConfirm } from "./ConfirmDialog";
 import { Pagination } from "./Pagination";
 import { TableSkeleton } from "./Skeleton";
@@ -75,6 +79,8 @@ export function StaffScreen({ onStatus }: StaffScreenProps) {
   const [staffSummary, setStaffSummary] = useState({
     staffCount: 0,
     totalSalaryPaise: 0,
+    totalAbsentDays: 0,
+    totalAbsentDeductionPaise: 0,
     totalWithdrawnPaise: 0,
     totalRemainingPaise: 0,
   });
@@ -100,6 +106,30 @@ export function StaffScreen({ onStatus }: StaffScreenProps) {
   const [withdrawNote, setWithdrawNote] = useState("");
   const [withdrawErr, setWithdrawErr] = useState<string | null>(null);
 
+  // Report sub-tab & Record Absent / Salary Cut Modal
+  const [reportTab, setReportTab] = useState<"withdrawals" | "absences">(
+    "withdrawals"
+  );
+  const [absentTarget, setAbsentTarget] =
+    useState<StaffMonthlySummary | null>(null);
+  const [absentDate, setAbsentDate] = useState(getTodayDate);
+  const [absentNote, setAbsentNote] = useState("Absent");
+  const [absentErr, setAbsentErr] = useState<string | null>(null);
+
+  // Date-wise Attendance / Mark Absent Modal
+  const [showDateAbsentModal, setShowDateAbsentModal] = useState(false);
+  const [attendanceDate, setAttendanceDate] = useState(getTodayDate);
+  const [attendanceStaff, setAttendanceStaff] = useState<StaffMonthlySummary[]>(
+    []
+  );
+  const [dateAbsences, setDateAbsences] = useState<
+    Record<string, StaffAbsenceRow>
+  >({});
+  const [attendanceLoading, setAttendanceLoading] = useState(false);
+  const [attendanceSavingId, setAttendanceSavingId] = useState<string | null>(
+    null
+  );
+
   async function loadStaff(
     targetMonth = month,
     q = search,
@@ -119,6 +149,8 @@ export function StaffScreen({ onStatus }: StaffScreenProps) {
       setStaffSummary({
         staffCount: res.staff_count,
         totalSalaryPaise: res.total_salary_paise,
+        totalAbsentDays: res.total_absent_days,
+        totalAbsentDeductionPaise: res.total_absent_deduction_paise,
         totalWithdrawnPaise: res.total_withdrawn_paise,
         totalRemainingPaise: res.total_remaining_paise,
       });
@@ -294,6 +326,137 @@ export function StaffScreen({ onStatus }: StaffScreenProps) {
     }
   }
 
+  function calcSuggestedCutPaise(
+    salaryPaise: number,
+    daysVal: number,
+    ym: string
+  ): number {
+    const [y, m] = ym.split("-").map(Number);
+    const daysInMonth = y && m ? new Date(y, m, 0).getDate() : 30;
+    return Math.round((salaryPaise / daysInMonth) * Math.max(0, daysVal));
+  }
+
+  function openAbsentModal(s: StaffMonthlySummary) {
+    setAbsentTarget(s);
+    setAbsentDate(getTodayDate());
+    setAbsentNote("Absent");
+    setAbsentErr(null);
+  }
+
+  async function handleAddAbsence(e: React.FormEvent) {
+    e.preventDefault();
+    if (!absentTarget) return;
+    setAbsentErr(null);
+    const ym = absentDate.slice(0, 7) || month;
+    const cutPaise = calcSuggestedCutPaise(
+      absentTarget.monthly_salary_paise,
+      1,
+      ym
+    );
+    try {
+      await api.setStaffAbsenceForDate({
+        staff_id: absentTarget.id,
+        absence_date: absentDate,
+        days: 1,
+        deduction_paise: cutPaise,
+        note: absentNote,
+      });
+      const targetId = absentTarget.id;
+      const targetName = absentTarget.name;
+      setAbsentTarget(null);
+      setSelectedId(targetId);
+      setReportTab("absences");
+      await loadStaff(month, search);
+      await loadReport(targetId, month);
+      onStatus(
+        `Marked ${targetName} absent on ${absentDate} (-${formatRupees(cutPaise)})`
+      );
+    } catch (err) {
+      setAbsentErr(String(err));
+    }
+  }
+
+  async function handleDeleteAbsence(absenceId: string) {
+    const ok = await confirm({
+      title: "Remove Absent Entry",
+      message: "Remove this absent / salary cut entry?",
+      confirmLabel: "Remove",
+      tone: "danger",
+    });
+    if (!ok) return;
+    try {
+      await api.deleteStaffAbsence(absenceId);
+      await loadStaff(month, search);
+      if (selectedId) {
+        await loadReport(selectedId, month);
+      }
+      onStatus("Removed absent entry");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function loadDateAttendance(targetDate: string) {
+    setAttendanceLoading(true);
+    try {
+      const ym = targetDate.slice(0, 7) || month;
+      const [staffRes, absRows] = await Promise.all([
+        api.listStaffMonthlyPage(ym, "", 1, 200),
+        api.listAbsencesByDate(targetDate),
+      ]);
+      setAttendanceStaff(staffRes.items);
+      const map: Record<string, StaffAbsenceRow> = {};
+      for (const a of absRows) {
+        map[a.staff_id] = a;
+      }
+      setDateAbsences(map);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setAttendanceLoading(false);
+    }
+  }
+
+  function openDateAbsentModal() {
+    const today = getTodayDate();
+    setAttendanceDate(today);
+    setShowDateAbsentModal(true);
+    loadDateAttendance(today);
+  }
+
+  async function handleMarkAttendance(
+    s: StaffMonthlySummary,
+    days: 0 | 0.5 | 1
+  ) {
+    setAttendanceSavingId(s.id);
+    try {
+      const ym = attendanceDate.slice(0, 7) || month;
+      const cutPaise =
+        days > 0 ? calcSuggestedCutPaise(s.monthly_salary_paise, days, ym) : 0;
+      await api.setStaffAbsenceForDate({
+        staff_id: s.id,
+        absence_date: attendanceDate,
+        days,
+        deduction_paise: cutPaise,
+        note: days === 0.5 ? "Half Day Absent" : "Absent",
+      });
+      await loadDateAttendance(attendanceDate);
+      await loadStaff(month, search);
+      if (selectedId) {
+        await loadReport(selectedId, month);
+      }
+      onStatus(
+        days === 0
+          ? `Marked ${s.name} Present on ${attendanceDate}`
+          : `Marked ${s.name} Absent (${days}d, -${formatRupees(cutPaise)}) on ${attendanceDate}`
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setAttendanceSavingId(null);
+    }
+  }
+
   const [selectedYear, selectedMonth] = month.split("-");
   const yearOptions = useMemo(() => getYearOptions(), []);
 
@@ -314,6 +477,13 @@ export function StaffScreen({ onStatus }: StaffScreenProps) {
           <div className="stat-label">Total Withdrawn</div>
           <div className="stat-val">{formatRupees(totals.totalWithdrawn)}</div>
           <div className="stat-sub">Weekly advances</div>
+        </div>
+        <div className="aero-stat">
+          <div className="stat-label">Total Absent Cut</div>
+          <div className="stat-val staff-payable-negative">
+            {formatRupees(staffSummary.totalAbsentDeductionPaise)}
+          </div>
+          <div className="stat-sub">{staffSummary.totalAbsentDays} absent days</div>
         </div>
         <div className="aero-stat highlight-stat">
           <div className="stat-label">End-of-Month Payable</div>
@@ -363,6 +533,13 @@ export function StaffScreen({ onStatus }: StaffScreenProps) {
               ))}
             </select>
           </label>
+          <button
+            type="button"
+            className="aero-btn"
+            onClick={openDateAbsentModal}
+          >
+            Mark Absent (Date-wise)
+          </button>
           <button
             type="button"
             className="aero-btn primary"
@@ -416,6 +593,12 @@ export function StaffScreen({ onStatus }: StaffScreenProps) {
                         <div className="cell-main">{s.name}</div>
                         <div className="cell-sub">
                           {s.phone || "No phone"}
+                          {s.carry_forward_advance_paise > 0
+                            ? ` · Prev Adv: ${formatRupees(s.carry_forward_advance_paise)}`
+                            : ""}
+                          {s.absent_deduction_paise > 0
+                            ? ` · Absent Cut: ${formatRupees(s.absent_deduction_paise)}`
+                            : ""}
                         </div>
                       </td>
                       <td data-label="Monthly Salary" className="num">
@@ -491,13 +674,20 @@ export function StaffScreen({ onStatus }: StaffScreenProps) {
                   Phone: {report.staff.phone || "Not added"} · Month:{" "}
                   {formatMonthLabel(report.month)}
                 </div>
-                <div className="staff-report-actions">
+                <div className="staff-report-actions" style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                   <button
                     type="button"
                     className="aero-btn primary"
                     onClick={() => openWithdrawModal(report.staff)}
                   >
                     + Record Weekly Withdrawal
+                  </button>
+                  <button
+                    type="button"
+                    className="aero-btn"
+                    onClick={() => openAbsentModal(report.staff)}
+                  >
+                    + Record Absent / Salary Cut
                   </button>
                 </div>
               </div>
@@ -509,16 +699,36 @@ export function StaffScreen({ onStatus }: StaffScreenProps) {
                     {formatRupees(report.staff.monthly_salary_paise)}
                   </div>
                 </div>
+                {report.staff.carry_forward_advance_paise > 0 && (
+                  <div className="staff-metric-card">
+                    <div className="stat-label">Prev. Month Advance</div>
+                    <div className="staff-metric-val staff-payable-negative">
+                      - {formatRupees(report.staff.carry_forward_advance_paise)}
+                    </div>
+                  </div>
+                )}
                 <div className="staff-metric-card">
                   <div className="stat-label">
-                    Weekly Withdrawals ({report.staff.withdrawal_count})
+                    Absent Cut ({report.staff.absent_days}d)
+                  </div>
+                  <div className="staff-metric-val staff-payable-negative">
+                    - {formatRupees(report.staff.absent_deduction_paise)}
+                  </div>
+                </div>
+                <div className="staff-metric-card">
+                  <div className="stat-label">
+                    Withdrawals ({report.staff.withdrawal_count})
                   </div>
                   <div className="staff-metric-val staff-payable-negative">
                     - {formatRupees(report.staff.withdrawn_paise)}
                   </div>
                 </div>
                 <div className="staff-metric-card highlight">
-                  <div className="stat-label">End-of-Month Payable</div>
+                  <div className="stat-label">
+                    {report.staff.remaining_paise < 0
+                      ? "Advance Carry-Forward"
+                      : "End-of-Month Payable"}
+                  </div>
                   <div
                     className={`staff-metric-val ${
                       report.staff.remaining_paise < 0
@@ -531,59 +741,128 @@ export function StaffScreen({ onStatus }: StaffScreenProps) {
                 </div>
               </div>
 
-              <div className="table-scroll">
-                <table className="aero-table dense-table mobile-cards">
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Note / Week</th>
-                      <th className="num">Amount</th>
-                      <th style={{ width: "86px" }}></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {reportLoading ? (
-                      <TableSkeleton rows={5} cols={4} />
-                    ) : report.withdrawals.length === 0 ? (
+              <div style={{ display: "flex", gap: "6px", marginBottom: "8px" }}>
+                <button
+                  type="button"
+                  className={`aero-btn sm ${reportTab === "withdrawals" ? "primary" : ""}`}
+                  onClick={() => setReportTab("withdrawals")}
+                >
+                  Withdrawals ({report.total_withdrawals})
+                </button>
+                <button
+                  type="button"
+                  className={`aero-btn sm ${reportTab === "absences" ? "primary" : ""}`}
+                  onClick={() => setReportTab("absences")}
+                >
+                  Absent / Salary Cuts ({report.total_absences})
+                </button>
+              </div>
+
+              {reportTab === "withdrawals" ? (
+                <>
+                  <div className="table-scroll">
+                    <table className="aero-table dense-table mobile-cards">
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Note / Week</th>
+                          <th className="num">Amount</th>
+                          <th style={{ width: "86px" }}></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {reportLoading ? (
+                          <TableSkeleton rows={5} cols={4} />
+                        ) : report.withdrawals.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} className="empty-cell">
+                              No withdrawals recorded for{" "}
+                              {formatMonthLabel(report.month)}.
+                            </td>
+                          </tr>
+                        ) : (
+                          report.withdrawals.map((w) => (
+                            <tr key={w.id}>
+                              <td data-label="Date" className="ledger-date">{w.withdrawal_date}</td>
+                              <td data-label="Note / Week">
+                                <div className="cell-main">
+                                  {w.note || "Weekly Withdrawal"}
+                                </div>
+                              </td>
+                              <td data-label="Amount" className="num ledger-amount staff-payable-negative">
+                                - {formatRupees(w.amount_paise)}
+                              </td>
+                              <td data-label="Actions" className="card-actions-cell">
+                                <button
+                                  type="button"
+                                  className="aero-btn sm danger"
+                                  onClick={() => handleDeleteWithdrawal(w.id)}
+                                >
+                                  Delete
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination
+                    page={withdrawalsPage}
+                    pageSize={PAGE_SIZE}
+                    totalItems={report.total_withdrawals}
+                    onPageChange={setWithdrawalsPage}
+                  />
+                </>
+              ) : (
+                <div className="table-scroll">
+                  <table className="aero-table dense-table mobile-cards">
+                    <thead>
                       <tr>
-                        <td colSpan={4} className="empty-cell">
-                          No withdrawals recorded for{" "}
-                          {formatMonthLabel(report.month)}.
-                        </td>
+                        <th>Date</th>
+                        <th className="num">Days</th>
+                        <th>Note</th>
+                        <th className="num">Salary Cut</th>
+                        <th style={{ width: "86px" }}></th>
                       </tr>
-                    ) : (
-                      report.withdrawals.map((w) => (
-                        <tr key={w.id}>
-                          <td data-label="Date" className="ledger-date">{w.withdrawal_date}</td>
-                          <td data-label="Note / Week">
-                            <div className="cell-main">
-                              {w.note || "Weekly Withdrawal"}
-                            </div>
-                          </td>
-                          <td data-label="Amount" className="num ledger-amount staff-payable-negative">
-                            - {formatRupees(w.amount_paise)}
-                          </td>
-                          <td data-label="Actions" className="card-actions-cell">
-                            <button
-                              type="button"
-                              className="aero-btn sm danger"
-                              onClick={() => handleDeleteWithdrawal(w.id)}
-                            >
-                              Delete
-                            </button>
+                    </thead>
+                    <tbody>
+                      {reportLoading ? (
+                        <TableSkeleton rows={5} cols={5} />
+                      ) : report.absences.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="empty-cell">
+                            No absences recorded for{" "}
+                            {formatMonthLabel(report.month)}.
                           </td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              <Pagination
-                page={withdrawalsPage}
-                pageSize={PAGE_SIZE}
-                totalItems={report.total_withdrawals}
-                onPageChange={setWithdrawalsPage}
-              />
+                      ) : (
+                        report.absences.map((a) => (
+                          <tr key={a.id}>
+                            <td data-label="Date" className="ledger-date">{a.absence_date}</td>
+                            <td data-label="Days" className="num">{a.days}</td>
+                            <td data-label="Note">
+                              <div className="cell-main">{a.note || "Absent"}</div>
+                            </td>
+                            <td data-label="Salary Cut" className="num ledger-amount staff-payable-negative">
+                              - {formatRupees(a.deduction_paise)}
+                            </td>
+                            <td data-label="Actions" className="card-actions-cell">
+                              <button
+                                type="button"
+                                className="aero-btn sm danger"
+                                onClick={() => handleDeleteAbsence(a.id)}
+                              >
+                                Delete
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -730,6 +1009,218 @@ export function StaffScreen({ onStatus }: StaffScreenProps) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {absentTarget && (
+        <div className="modal-backdrop">
+          <div className="aero-modal narrow">
+            <div className="aero-titlebar">
+              <span>Record Absent / Salary Cut</span>
+              <button
+                type="button"
+                className="aero-btn sm"
+                onClick={() => setAbsentTarget(null)}
+              >
+                Close
+              </button>
+            </div>
+            <form onSubmit={handleAddAbsence}>
+              <div className="modal-body form-stack">
+                {absentErr && <div className="error-banner">{absentErr}</div>}
+                <div>
+                  <div className="cell-main">{absentTarget.name}</div>
+                  <div className="cell-sub">
+                    Monthly Salary: {formatRupees(absentTarget.monthly_salary_paise)}{" "}
+                    · Auto Cut:{" "}
+                    {formatRupees(
+                      calcSuggestedCutPaise(
+                        absentTarget.monthly_salary_paise,
+                        1,
+                        absentDate.slice(0, 7) || month
+                      )
+                    )}{" "}
+                    / day
+                  </div>
+                </div>
+                <label className="field">
+                  <span>Absent Date *</span>
+                  <input
+                    type="date"
+                    className="aero-input"
+                    required
+                    value={absentDate}
+                    onChange={(e) => setAbsentDate(e.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>Note / Reason</span>
+                  <input
+                    className="aero-input"
+                    value={absentNote}
+                    onChange={(e) => setAbsentNote(e.target.value)}
+                    placeholder="e.g. Absent - Personal work"
+                  />
+                </label>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="aero-btn"
+                  onClick={() => setAbsentTarget(null)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="aero-btn primary">
+                  Save Absent Cut
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showDateAbsentModal && (
+        <div className="modal-backdrop">
+          <div className="aero-modal print-modal" role="dialog" aria-modal="true">
+            <div className="aero-titlebar">
+              <span>Mark Absent by Date</span>
+              <button
+                type="button"
+                className="aero-btn sm"
+                onClick={() => setShowDateAbsentModal(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div className="aero-toolbar" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                <label className="date-field">
+                  <span>Select Date</span>
+                  <input
+                    type="date"
+                    className="aero-input"
+                    value={attendanceDate}
+                    onChange={(e) => {
+                      const d = e.target.value;
+                      setAttendanceDate(d);
+                      if (d) loadDateAttendance(d);
+                    }}
+                  />
+                </label>
+                <span className="cell-sub">
+                  Absent cuts are automatically deducted from end-of-month salary.
+                </span>
+              </div>
+
+              <div className="aero-box">
+                <div className="table-scroll">
+                  <table className="aero-table dense-table">
+                    <thead>
+                      <tr>
+                        <th>Staff</th>
+                        <th className="num">Monthly Salary</th>
+                        <th className="num">1 Day Cut</th>
+                        <th>Status on {attendanceDate}</th>
+                        <th>Mark Attendance</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {attendanceLoading ? (
+                        <tr>
+                          <td colSpan={5} className="empty-cell">
+                            Loading staff attendance...
+                          </td>
+                        </tr>
+                      ) : attendanceStaff.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="empty-cell">
+                            No staff members added yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        attendanceStaff.map((s) => {
+                          const abs = dateAbsences[s.id];
+                          const currentDays = abs ? abs.days : 0;
+                          const perDayCut = calcSuggestedCutPaise(
+                            s.monthly_salary_paise,
+                            1,
+                            attendanceDate.slice(0, 7) || month
+                          );
+                          const isBusy = attendanceSavingId === s.id;
+                          return (
+                            <tr key={s.id}>
+                              <td>
+                                <div className="cell-main">{s.name}</div>
+                                <div className="cell-sub">
+                                  {s.phone || "No phone"}
+                                </div>
+                              </td>
+                              <td className="num">
+                                {formatRupees(s.monthly_salary_paise)}
+                              </td>
+                              <td className="num">
+                                {formatRupees(perDayCut)}
+                              </td>
+                              <td>
+                                {currentDays === 0 ? (
+                                  <span className="status-pill completed">
+                                    Present
+                                  </span>
+                                ) : (
+                                  <span className="status-pill cancelled">
+                                    Absent ({currentDays}d · -
+                                    {formatRupees(abs.deduction_paise)})
+                                  </span>
+                                )}
+                              </td>
+                              <td>
+                                <div style={{ display: "flex", gap: "6px" }}>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    className={`aero-btn sm ${currentDays === 0 ? "primary" : ""}`}
+                                    onClick={() => handleMarkAttendance(s, 0)}
+                                  >
+                                    Present
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    className={`aero-btn sm ${currentDays === 0.5 ? "danger" : ""}`}
+                                    onClick={() => handleMarkAttendance(s, 0.5)}
+                                  >
+                                    Half Day
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    className={`aero-btn sm ${currentDays >= 1 ? "danger" : ""}`}
+                                    onClick={() => handleMarkAttendance(s, 1)}
+                                  >
+                                    Absent
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="aero-btn"
+                onClick={() => setShowDateAbsentModal(false)}
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

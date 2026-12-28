@@ -19,7 +19,7 @@ for (const candidate of [
   }
 }
 
-const pooledUrl = process.env.DATABASE_URL;
+const pooledUrl = process.env.DATABASE_URL || process.env.VITE_DATABASE_URL;
 if (!pooledUrl) {
   throw new Error(
     "DATABASE_URL is not set. Run `neon deploy` in the project root to pull Neon env vars into .env.local."
@@ -33,7 +33,10 @@ export const pool = new Pool({
 });
 
 export function createDirectClient(): Client {
-  const directUrl = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
+  const directUrl =
+    process.env.DATABASE_URL_UNPOOLED ||
+    process.env.DATABASE_URL ||
+    process.env.VITE_DATABASE_URL;
   if (!directUrl) {
     throw new Error("DATABASE_URL_UNPOOLED / DATABASE_URL is not set.");
   }

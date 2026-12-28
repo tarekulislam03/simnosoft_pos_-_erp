@@ -4,6 +4,8 @@ export interface CartLine {
   product: ProductRow;
   qty: number;
   rate_paise: number;
+  pack_size?: string;
+  base?: string;
 }
 
 export interface HeldBill {

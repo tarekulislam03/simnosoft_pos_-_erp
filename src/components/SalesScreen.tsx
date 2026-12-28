@@ -4,6 +4,7 @@ import type { SaleDetail, SaleListRow, ShopSettings } from "../types";
 import { useConfirm } from "./ConfirmDialog";
 import { InvoiceModal } from "./InvoiceModal";
 import { Pagination } from "./Pagination";
+import { ProfitLossModal } from "./ProfitLossModal";
 import { TableSkeleton } from "./Skeleton";
 
 const PAGE_SIZE = 15;
@@ -99,6 +100,7 @@ export function SalesScreen({ settings, onStatus }: SalesScreenProps) {
   const [totalCount, setTotalCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [viewSale, setViewSale] = useState<SaleDetail | null>(null);
+  const [showProfitLoss, setShowProfitLoss] = useState(false);
 
   const currentMonthName = useMemo(
     () => new Date().toLocaleDateString("en-IN", { month: "long" }),
@@ -317,6 +319,13 @@ export function SalesScreen({ settings, onStatus }: SalesScreenProps) {
               Clear
             </button>
           )}
+          <button
+            type="button"
+            className="aero-btn sm primary"
+            onClick={() => setShowProfitLoss(true)}
+          >
+            Profit &amp; Loss Report
+          </button>
         </div>
       </div>
 
@@ -403,6 +412,10 @@ export function SalesScreen({ settings, onStatus }: SalesScreenProps) {
           settings={settings}
           onClose={() => setViewSale(null)}
         />
+      )}
+
+      {showProfitLoss && (
+        <ProfitLossModal onClose={() => setShowProfitLoss(false)} />
       )}
     </div>
   );
